@@ -13,6 +13,10 @@ class BasicAuthMiddleware:
         if not self.enabled:
             return await handler(request)
 
+        # Allow CORS preflight requests through without auth
+        if request.method == 'OPTIONS':
+            return await handler(request)
+
         # Skip auth for WebSocket connections
         if request.path == '/ws':
             return await handler(request)
