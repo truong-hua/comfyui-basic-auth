@@ -1,12 +1,26 @@
 import os
 import base64
+import hmac
+import hashlib
 from aiohttp import web
 
 class BasicAuthMiddleware:
     def __init__(self):
-        self.username = os.getenv('COMFYUI_USERNAME', '')
-        self.password = os.getenv('COMFYUI_PASSWORD', '')
-        self.enabled = bool(self.username and self.password)
+        self.secret_key = os.getenv('COMFYUI_BASIC_AUTH_SECRET_KEY', '').encode('utf-8')
+        self.enabled = bool(self.username and self.secret_key)
+
+    def _get_domain(self, request: web.Request) -> str:
+        host = (
+            request.headers.get('X-Forwarded-Host')
+            or request.headers.get('Host')
+            or request.host
+            or ''
+        )
+        return host.split(',')[0].strip().split(':')[0].lower()
+
+    def _compute_expected_password(self, domain: str, username: str) -> str:
+        message = f"{domain}{username}".encode('utf-8')
+        return hmac.new(self.secret_key, message, hashlib.sha256).hexdigest()[:32]
 
     @web.middleware
     async def handle(self, request, handler):
@@ -27,7 +41,7 @@ class BasicAuthMiddleware:
         if not auth_header:
             return web.Response(
                 status=401,
-                headers={'WWW-Authenticate': 'Basic realm="ComfyUI Server"'}
+                headers={'WWW-Authenticate': 'Basic realm="GPU Server"'}
             )
 
         try:
@@ -38,7 +52,10 @@ class BasicAuthMiddleware:
             decoded = base64.b64decode(auth_string).decode('utf-8')
             provided_username, provided_password = decoded.split(':', 1)
 
-            if provided_username == self.username and provided_password == self.password:
+            domain = self._get_domain(request)
+            expected_password = self._compute_expected_password(domain, provided_username)
+
+            if hmac.compare_digest(provided_password.lower(), expected_password):
                 return await handler(request)
 
         except Exception:
@@ -46,7 +63,7 @@ class BasicAuthMiddleware:
 
         return web.Response(
             status=401,
-            headers={'WWW-Authenticate': 'Basic realm="ComfyUI Server"'}
+            headers={'WWW-Authenticate': 'Basic realm="GPU Server"'}
         )
 
 class BasicAuthSetup:
