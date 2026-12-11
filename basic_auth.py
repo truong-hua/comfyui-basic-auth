@@ -7,7 +7,7 @@ from aiohttp import web
 class BasicAuthMiddleware:
     def __init__(self):
         self.secret_key = os.getenv('COMFYUI_BASIC_AUTH_SECRET_KEY', '').encode('utf-8')
-        self.enabled = bool(self.username and self.secret_key)
+        self.enabled = bool(self.secret_key)
 
     def _get_domain(self, request: web.Request) -> str:
         host = (
